@@ -452,7 +452,7 @@ class General(commands.Cog):
       label='Invite',
       style=discord.ButtonStyle.link,
       url=
-      'https://discord.com/oauth2/authorize?client_id=1313160406117646417&permissions=8&integration_type=0&scope=bot+applications.commands'
+      'https://discord.com/oauth2/authorize?client_id=1581338505018347623&permissions=8&integration_type=0&scope=bot'
     )
     support = Button(label='Support',
                     style=discord.ButtonStyle.link,
