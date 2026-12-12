@@ -252,8 +252,7 @@ class Message(commands.Cog):
       await do_removal(ctx, search, lambda e: e.author == member)
 
 """
-@Author: Sonu Jana
     + Discord: me.sonu
-    + Community: https://discord.gg/TWKNAY8MSS (REM ALL IN ONE BOT)
+    + Community: https://discord.gg/TWKNAY8MSS (HyperNodes)
     + for any queries reach out Community or DM me.
 """

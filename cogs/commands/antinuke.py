@@ -108,7 +108,7 @@ class Antinuke(commands.Cog):
           return
 
         await asyncio.sleep(1)
-        setup_embed.description += f"\n{emojis.TICK}| Checking REM ALL IN ONE BOT's role position for optimal configuration..."
+        setup_embed.description += f"\n{emojis.TICK}| Checking HyperNodes's role position for optimal configuration..."
         await setup_message.edit(view = embed_to_view(setup_embed))
 
         await asyncio.sleep(1)
@@ -170,9 +170,9 @@ class Antinuke(commands.Cog):
 
         embed.add_field(name="Additional Modules", value=f"{emojis.ENABLED_160063} **Anti Prune**\n{emojis.ENABLED_160063} **Auto Recovery**")
 
-        embed.set_author(name="REM ALL IN ONE BOT Antinuke", icon_url=self.bot.user.display_avatar.url)
+        embed.set_author(name="HyperNodes Antinuke", icon_url=self.bot.user.display_avatar.url)
 
-        embed.set_footer(text="Successfully Enabled Antinuke for this server | Powered by REM ALL IN ONE BOT", icon_url=self.bot.user.display_avatar.url)
+        embed.set_footer(text="Successfully Enabled Antinuke for this server | Powered by HyperNodes", icon_url=self.bot.user.display_avatar.url)
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         view = discord.ui.View()
@@ -235,8 +235,7 @@ class Antinuke(commands.Cog):
     await interaction.response.send_message(view=embed_to_view(embed), ephemeral=True)
 
 """
-@Author: Sonu Jana
     + Discord: me.sonu
-    + Community: https://discord.gg/TWKNAY8MSS (REM ALL IN ONE BOT)
+    + Community: https://discord.gg/TWKNAY8MSS (HyperNodes)
     + for any queries reach out Community or DM me.
 """

@@ -223,7 +223,7 @@ class NoPrefix(commands.Cog):
                         )
                         embed.set_author(name="No Prefix Expired", icon_url=user.avatar.url if user.avatar else user.default_avatar.url)
                         
-                        embed.set_footer(text="REM ALL IN ONE BOT  - No Prefix, Join support to regain access.")
+                        embed.set_footer(text="HyperNodes  - No Prefix, Join support to regain access.")
                         support = Button(label='Support',
                     style=discord.ButtonStyle.link,
                     url=f'https://discord.gg/TWKNAY8MSS')

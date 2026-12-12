@@ -11,7 +11,7 @@ import asyncio
 
 
 class Games(Cog):
-    """REM ALL IN ONE BOT Games"""
+    """HyperNodes Games"""
 
     def __init__(self, client: Rem):
         self.client = client

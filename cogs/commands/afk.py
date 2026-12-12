@@ -199,8 +199,7 @@ class afk(commands.Cog):
             await ctx.reply(view=success_panel(f'{ctx.author.mention}, You are now marked as AFK due to: **{reason}**', title=f'{emojis.TICK} Success'))
 
 """
-@Author: Sonu Jana
     + Discord: me.sonu
-    + Community: https://discord.gg/TWKNAY8MSS (REM ALL IN ONE BOT)
+    + Community: https://discord.gg/TWKNAY8MSS (HyperNodes)
     + for any queries reach out Community or DM me.
 """

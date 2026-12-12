@@ -31,7 +31,7 @@ REPLACEMENTS = [
     ("Axon X", "REM"),
     ("Olympus", "REM"),
     ("olympus", "rem"),
-    ("modified version of REM. Original project lineage includes REM and REM bot components", "REM ALL IN ONE BOT"),
+    ("modified version of REM. Original project lineage includes REM and REM bot components", "HyperNodes"),
 ]
 
 

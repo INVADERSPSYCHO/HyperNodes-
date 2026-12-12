@@ -170,7 +170,7 @@ class Whitelist(commands.Cog):
         embed.add_field(name="**Executor**", value=f"<@!{ctx.author.id}>", inline=True)
         embed.add_field(name="**Target**", value=f"<@!{member.id}>", inline=True)
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
-        embed.set_footer(text=f"Developed by REM ALL IN ONE BOT")
+        embed.set_footer(text=f"Developed by HyperNodes")
 
         msg = await ctx.send(view = embed_to_view(embed, view = view))
 
@@ -211,7 +211,7 @@ class Whitelist(commands.Cog):
                 embed.add_field(name="**Executor**", value=f"<@!{ctx.author.id}>", inline=True)
                 embed.add_field(name="**Target**", value=f"<@!{member.id}>", inline=True)
                 embed.set_thumbnail(url=self.bot.user.display_avatar.url)
-                embed.set_footer(text=f"Developed by REM ALL IN ONE BOT")
+                embed.set_footer(text=f"Developed by HyperNodes")
 
                 await interaction.response.edit_message(view = embed_to_view(embed, view = None))
             else:
@@ -260,7 +260,7 @@ class Whitelist(commands.Cog):
                 embed.add_field(name="**Executor**", value=f"<@!{ctx.author.id}>", inline=True)
                 embed.add_field(name="**Target**", value=f"<@!{member.id}>", inline=True)
                 embed.set_thumbnail(url=self.bot.user.display_avatar.url)
-                embed.set_footer(text=f"Developed by REM ALL IN ONE BOT")
+                embed.set_footer(text=f"Developed by HyperNodes")
 
                 await interaction.response.edit_message(view = embed_to_view(embed, view = None))
         except TimeoutError:
@@ -413,8 +413,7 @@ class Whitelist(commands.Cog):
         await ctx.send(view = embed_to_view(embed))
 
 """
-@Author: Sonu Jana
     + Discord: me.sonu
-    + Community: https://discord.gg/TWKNAY8MSS (REM ALL IN ONE BOT)
+    + Community: https://discord.gg/TWKNAY8MSS (HyperNodes)
     + for any queries reach out Community or DM me.
 """
