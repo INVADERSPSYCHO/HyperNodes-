@@ -1,288 +1,210 @@
-from utils import emojis
-
+import re
 import discord
 from discord.ext import commands
-from discord import app_commands
-import asyncio
-import io
-from datetime import datetime
-from utils.Tools import is_moderation_staff
-from utils.cv2_compat import embed_to_view, embeds_to_view
 
-EMOJI_DOT = f"{emojis.BLUEDOT}"  # Replace with your emoji
+PANEL_COLOR = 0x3498DB
 
-ticket_counter = 0
+async def create_hosting_ticket(interaction, category):
+    if not interaction.guild or not isinstance(interaction.user, discord.Member):
+        return await interaction.response.send_message("This panel only works inside a server.", ephemeral=True)
 
-class EmbedEditModal(discord.ui.Modal, title="Edit Ticket Embed"):
-    def __init__(self, view):
-        super().__init__()
-        self.view = view
+    if not interaction.message.embeds:
+        return await interaction.response.send_message("Invalid ticket panel.", ephemeral=True)
 
-        self.title_input = discord.ui.TextInput(label="Embed Title", required=False)
-        self.description_input = discord.ui.TextInput(label="Description", required=False, style=discord.TextStyle.paragraph)
-        self.color_input = discord.ui.TextInput(label="Color (Hex, e.g. #3498db)", required=False)
-        self.image_input = discord.ui.TextInput(label="Image URL", required=False)
+    footer = interaction.message.embeds[0].footer.text or ""
+    match = re.search(r"STAFF_ROLE_ID:(\d+)", footer)
+    if not match:
+        return await interaction.response.send_message("Panel configuration is missing. Ask an admin to resend it.", ephemeral=True)
 
-        self.add_item(self.title_input)
-        self.add_item(self.description_input)
-        self.add_item(self.color_input)
-        self.add_item(self.image_input)
+    staff_role = interaction.guild.get_role(int(match.group(1)))
+    if staff_role is None:
+        return await interaction.response.send_message("Support role not found. Ask an admin to resend the panel.", ephemeral=True)
 
-    async def on_submit(self, interaction: discord.Interaction):
-        if interaction.user.id != self.view.author.id:
-            return await interaction.response.send_message("This setup is not yours.", ephemeral=True)
+    me = interaction.guild.me
+    if not me or not me.guild_permissions.manage_channels:
+        return await interaction.response.send_message("I need Manage Channels permission.", ephemeral=True)
 
-        try:
-            color = int(self.color_input.value.replace("#", ""), 16) if self.color_input.value else 0x2B2D31
-        except ValueError:
-            color = 0x2B2D31
-
-        embed = discord.Embed(
-            title=self.title_input.value or "Support Ticket",
-            description=self.description_input.value or "Select an option below to open a ticket.",
-            color=color
-        )
-
-        if self.image_input.value:
-            embed.set_image(url=self.image_input.value)
-
-        self.view.embed = embed
-        await interaction.response.edit_message(view = embed_to_view(embed, view = self.view))
-
-class AddOptionModal(discord.ui.Modal, title="Add Ticket Option"):
-    def __init__(self, view):
-        super().__init__()
-        self.view = view
-
-        self.option_name = discord.ui.TextInput(label="Option Name", required=True)
-        self.option_emoji = discord.ui.TextInput(label="Emoji (e.g. :ticket: or emoji ID)", required=True)
-        self.staff_role = discord.ui.TextInput(label="Staff Role ID", required=True)
-
-        self.add_item(self.option_name)
-        self.add_item(self.option_emoji)
-        self.add_item(self.staff_role)
-
-    async def on_submit(self, interaction: discord.Interaction):
-        if interaction.user.id != self.view.author.id:
-            return await interaction.response.send_message("This setup is not yours.", ephemeral=True)
-        if len(self.view.options) >= 25:
-            return await interaction.response.send_message("Ticket panels can have a maximum of 25 options.", ephemeral=True)
-
-        label = str(self.option_name.value).strip()[:80]
-        if not label:
-            return await interaction.response.send_message("Option name is required.", ephemeral=True)
-
-        try:
-            staff_role_id = int(str(self.staff_role.value).strip())
-        except ValueError:
-            return await interaction.response.send_message("Staff Role ID must be a valid role ID.", ephemeral=True)
-
-        role = interaction.guild.get_role(staff_role_id) if interaction.guild else None
-        if role is None:
-            return await interaction.response.send_message("I could not find that staff role in this server.", ephemeral=True)
-
-        emoji = discord.PartialEmoji.from_str(self.option_emoji.value)
-        self.view.options.append({
-            "label": label,
-            "emoji": emoji,
-            "staff_role": staff_role_id
-        })
-        self.view.embed.description = "Option added. Continue configuring the ticket panel below."
-        await interaction.response.edit_message(view=embed_to_view(self.view.embed, view=self.view))
-
-class TicketSetupView(discord.ui.View):
-    def __init__(self, bot, author):
-        super().__init__(timeout=300)
-        self.bot = bot
-        self.author = author
-        self.embed = discord.Embed(title="Ticket Panel", description="Select an option to open a ticket.", color=0x2B2D31)
-        self.options = []
-        self.channel = None
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.author.id:
-            return True
-        await interaction.response.send_message("This setup is not yours.", ephemeral=True)
-        return False
-
-    @discord.ui.select(
-        placeholder="Select an action",
-        min_values=1,
-        max_values=1,
-        options=[
-            discord.SelectOption(label="Embed Edit", value="embed_edit", emoji="📝"),
-            discord.SelectOption(label="Add Option", value="add_option", emoji="➕"),
-            discord.SelectOption(label="Send Embed", value="send_embed", emoji="📨"),
-        ]
+    existing = discord.utils.find(
+        lambda c: isinstance(c, discord.TextChannel)
+        and c.topic
+        and f"ticket_owner={interaction.user.id}" in c.topic
+        and "ticket_closed=true" not in c.topic,
+        interaction.guild.text_channels
     )
-    async def menu(self, interaction: discord.Interaction, select: discord.ui.Select):
-        value = select.values[0]
-
-        if value == "embed_edit":
-            await interaction.response.send_modal(EmbedEditModal(self))
-
-        elif value == "add_option":
-            await interaction.response.send_modal(AddOptionModal(self))
-
-        elif value == "send_embed":
-            if not self.options:
-                return await interaction.response.send_message("Add at least one ticket option first.", ephemeral=True)
-            await interaction.response.send_message("Mention the channel to send the ticket panel.", ephemeral=True)
-
-            def check(m):
-                return m.author.id == interaction.user.id and m.channel == interaction.channel
-
-            try:
-                msg = await self.bot.wait_for("message", check=check, timeout=30)
-                if msg.channel_mentions:
-                    self.channel = msg.channel_mentions[0]
-                    perms = self.channel.permissions_for(interaction.guild.me)
-                    if not perms.send_messages or not perms.embed_links:
-                        return await interaction.followup.send("I need Send Messages and Embed Links in that channel.", ephemeral=True)
-                    await self.send_panel(interaction)
-                else:
-                    await interaction.followup.send("No channel mentioned.", ephemeral=True)
-            except asyncio.TimeoutError:
-                await interaction.followup.send("Timeout. Please try again.", ephemeral=True)
-
-    async def send_panel(self, interaction: discord.Interaction):
-        global ticket_counter
-
-        select = discord.ui.Select(
-            placeholder="Select a ticket type",
-            options=[
-                discord.SelectOption(label=opt["label"], value=opt["label"], emoji=opt["emoji"])
-                for opt in self.options
-            ]
+    if existing:
+        return await interaction.response.send_message(
+            f"You already have an open ticket: {existing.mention}", ephemeral=True
         )
 
-        async def ticket_callback(i: discord.Interaction):
-            global ticket_counter
-            selected_label = i.data["values"][0]
-            ticket_counter += 1
-            option = next((opt for opt in self.options if opt["label"] == selected_label), None)
+    slug = re.sub(r"[^a-z0-9-]", "", category.lower().replace(" ", "-"))[:24] or "support"
+    overwrites = {
+        interaction.guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        interaction.user: discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, read_message_history=True
+        ),
+        staff_role: discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, read_message_history=True
+        ),
+        me: discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, read_message_history=True,
+            manage_channels=True
+        )
+    }
 
-            if option is None:
-                await i.response.send_message("Option not found.", ephemeral=True)
-                return
+    try:
+        channel = await interaction.guild.create_text_channel(
+            name=f"{slug}-{interaction.user.name[:12]}",
+            topic=f"ticket_owner={interaction.user.id};staff_role={staff_role.id};ticket_closed=false",
+            overwrites=overwrites,
+            reason=f"HyperNodes ticket opened by {interaction.user}"
+        )
+    except discord.Forbidden:
+        return await interaction.response.send_message(
+            "I cannot create ticket channels. Check my Manage Channels permission.", ephemeral=True
+        )
+    except discord.HTTPException:
+        return await interaction.response.send_message(
+            "Discord could not create the ticket. Please try again.", ephemeral=True
+        )
 
-            role = i.guild.get_role(option["staff_role"])
-            if role is None:
-                return await i.response.send_message("Ticket staff role is missing. Ask an admin to recreate this panel.", ephemeral=True)
-            me = i.guild.me
-            if not me.guild_permissions.manage_channels:
-                return await i.response.send_message("I need Manage Channels to create tickets.", ephemeral=True)
-            overwrites = {
-                i.guild.default_role: discord.PermissionOverwrite(view_channel=False),
-                i.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
-                role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
-            }
+    embed = discord.Embed(
+        title=f"🎫 {category}",
+        description=(
+            f"Welcome {interaction.user.mention}!\n\n"
+            "Please describe what you need help with. Our HyperNodes team will assist you shortly.\n\n"
+            f"**Support Team:** {staff_role.mention}"
+        ),
+        color=PANEL_COLOR
+    )
+    embed.set_footer(text="HyperNodes • Community First")
+    await channel.send(
+        content=f"{interaction.user.mention} {staff_role.mention}",
+        embed=embed,
+        view=TicketCloseView()
+    )
+    await interaction.response.send_message(
+        f"Your ticket has been created: {channel.mention}", ephemeral=True
+    )
 
-            safe_label = "".join(ch for ch in selected_label.lower() if ch.isalnum() or ch in "-_")[:30] or "ticket"
-            try:
-                ticket_channel = await i.guild.create_text_channel(
-                    name=f"{safe_label}-{ticket_counter}",
-                    overwrites=overwrites,
-                    reason=f"New support ticket by {i.user} ({i.user.id})"
-                )
-            except discord.Forbidden:
-                return await i.response.send_message("I do not have permission to create ticket channels.", ephemeral=True)
-            except discord.HTTPException:
-                return await i.response.send_message("Discord rejected the ticket channel creation. Try again later.", ephemeral=True)
 
-            ticket_embed = discord.Embed(
-                title=f"{selected_label} Ticket",
-                description=f"{i.user.mention} created a ticket. {role.mention if role else ''}",
-                color=discord.Color.blurple()
-            )
-
-            view = TicketView(i.user)
-            await ticket_channel.send(content=f"{i.user.mention} {role.mention if role else ''}", view = embed_to_view(ticket_embed, view = view))
-            await i.response.send_message(f"Ticket created: {ticket_channel.mention}", ephemeral=True)
-
-        select.callback = ticket_callback
-
-        view = discord.ui.View()
-        view.add_item(select)
-        await self.channel.send(view = embed_to_view(self.embed, view = view))
-        await interaction.followup.send("Ticket panel sent!", ephemeral=True)
-
-class TicketView(discord.ui.View):
-    def __init__(self, creator):
+class TicketPanelView(discord.ui.View):
+    def __init__(self):
         super().__init__(timeout=None)
-        self.creator = creator
-        self.claimed = False
 
-    @discord.ui.button(label="📌 Claim", style=discord.ButtonStyle.primary)
-    async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not isinstance(interaction.user, discord.Member) or not is_moderation_staff(interaction.user):
-            return await interaction.response.send_message("Only ticket staff can claim tickets.", ephemeral=True)
-        if self.claimed:
-            await interaction.response.send_message("This ticket is already claimed.", ephemeral=True)
-        else:
-            self.claimed = True
-            await interaction.channel.send(f"{interaction.user.mention} has claimed this ticket.")
-            await interaction.response.defer()
+    @discord.ui.button(label="Purchase Hosting", emoji="🛒", style=discord.ButtonStyle.primary, custom_id="hn_ticket_purchase")
+    async def purchase(self, interaction, button):
+        await create_hosting_ticket(interaction, "Purchase Hosting")
 
-    @discord.ui.button(label="❌ Close", style=discord.ButtonStyle.danger)
-    async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.creator.id and not (
-            isinstance(interaction.user, discord.Member) and is_moderation_staff(interaction.user)
-        ):
-            return await interaction.response.send_message("Only the ticket creator or staff can close this ticket.", ephemeral=True)
-        await interaction.response.send_message("Ticket will be closed. Choose below:", view=CloseOptionsView(interaction.channel, self.creator), ephemeral=True)
+    @discord.ui.button(label="Billing & Payments", emoji="💳", style=discord.ButtonStyle.secondary, custom_id="hn_ticket_billing")
+    async def billing(self, interaction, button):
+        await create_hosting_ticket(interaction, "Billing and Payments")
 
-class CloseOptionsView(discord.ui.View):
-    def __init__(self, channel, creator):
-        super().__init__()
-        self.channel = channel
-        self.creator = creator
+    @discord.ui.button(label="Technical Support", emoji="🛠️", style=discord.ButtonStyle.secondary, custom_id="hn_ticket_technical")
+    async def technical(self, interaction, button):
+        await create_hosting_ticket(interaction, "Technical Support")
 
-    @discord.ui.button(label="📄 Transcript", style=discord.ButtonStyle.secondary)
-    async def transcript(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.creator.id and not (
-            isinstance(interaction.user, discord.Member) and is_moderation_staff(interaction.user)
-        ):
-            return await interaction.response.send_message("Only the ticket creator or staff can request transcripts.", ephemeral=True)
-        messages = [f"{msg.created_at.strftime('%Y-%m-%d %H:%M:%S')} - {msg.author}: {msg.content}"
-                    async for msg in self.channel.history(limit=None, oldest_first=True)]
+    @discord.ui.button(label="Renew / Upgrade", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="hn_ticket_renew")
+    async def renew(self, interaction, button):
+        await create_hosting_ticket(interaction, "Renew or Upgrade")
 
-        transcript_file = discord.File(io.BytesIO("\n".join(messages).encode()), filename=f"transcript-{self.channel.name}.txt")
-        try:
-            await interaction.user.send("Here is the ticket transcript:", file=transcript_file)
-        except discord.Forbidden:
-            return await interaction.response.send_message("I could not DM you the transcript.", ephemeral=True)
-        await interaction.response.send_message("Transcript sent to your DMs.", ephemeral=True)
+    @discord.ui.button(label="General Enquiry", emoji="💬", style=discord.ButtonStyle.secondary, custom_id="hn_ticket_general")
+    async def general(self, interaction, button):
+        await create_hosting_ticket(interaction, "General Enquiry")
 
-    @discord.ui.button(label="🗑️ Delete", style=discord.ButtonStyle.danger)
-    async def delete(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.creator.id and not (
-            isinstance(interaction.user, discord.Member) and is_moderation_staff(interaction.user)
-        ):
-            return await interaction.response.send_message("Only the ticket creator or staff can delete this ticket.", ephemeral=True)
-        if interaction.guild and not interaction.guild.me.guild_permissions.manage_channels:
-            return await interaction.response.send_message("I need Manage Channels to delete this ticket.", ephemeral=True)
-        await interaction.response.send_message("Deleting ticket channel...", ephemeral=True)
-        await self.channel.delete(reason=f"Ticket closed by {interaction.user} ({interaction.user.id})")
+
+class TicketCloseView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Close Ticket", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="hn_ticket_close")
+    async def close(self, interaction, button):
+        if not interaction.guild or not isinstance(interaction.channel, discord.TextChannel):
+            return await interaction.response.send_message("This is not a ticket channel.", ephemeral=True)
+
+        topic = interaction.channel.topic or ""
+        owner_match = re.search(r"ticket_owner=(\d+)", topic)
+        staff_match = re.search(r"staff_role=(\d+)", topic)
+
+        if not owner_match or not staff_match:
+            return await interaction.response.send_message("Ticket details not found.", ephemeral=True)
+
+        owner_id = int(owner_match.group(1))
+        staff_role = interaction.guild.get_role(int(staff_match.group(1)))
+        is_owner = interaction.user.id == owner_id
+        is_staff = isinstance(interaction.user, discord.Member) and (
+            interaction.user.guild_permissions.manage_channels
+            or (staff_role is not None and staff_role in interaction.user.roles)
+        )
+
+        if not is_owner and not is_staff:
+            return await interaction.response.send_message("Only the ticket creator or support staff can close this ticket.", ephemeral=True)
+
+        if "ticket_closed=true" in topic:
+            return await interaction.response.send_message("This ticket is already closed.", ephemeral=True)
+
+        owner = interaction.guild.get_member(owner_id)
+        if owner:
+            await interaction.channel.set_permissions(owner, send_messages=False)
+
+        await interaction.channel.edit(
+            name=f"closed-{interaction.channel.name}"[:100],
+            topic=topic.replace("ticket_closed=false", "ticket_closed=true"),
+            reason=f"Ticket closed by {interaction.user}"
+        )
+        await interaction.response.send_message(
+            f"🔒 Ticket closed by {interaction.user.mention}. Staff can manage or delete this channel.",
+            allowed_mentions=discord.AllowedMentions.none()
+        )
+
 
 class TicketSystem(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        bot.add_view(TicketPanelView())
+        bot.add_view(TicketCloseView())
 
-    @app_commands.command(name="ticketsetup", description="Create and send a custom ticket panel")
-    @app_commands.default_permissions(manage_guild=True, manage_channels=True)
-    @app_commands.guild_only()
-    async def ticketsetup(self, interaction: discord.Interaction):
-        if not isinstance(interaction.user, discord.Member) or not (
-            interaction.user.guild_permissions.administrator
-            or interaction.user.guild_permissions.manage_guild
-            or interaction.user.guild_permissions.manage_channels
-        ):
-            return await interaction.response.send_message("You need Manage Server or Manage Channels to create ticket panels.", ephemeral=True)
-        if interaction.guild and not interaction.guild.me.guild_permissions.manage_channels:
-            return await interaction.response.send_message("I need Manage Channels before ticket panels can be created.", ephemeral=True)
-        view = TicketSetupView(self.bot, interaction.user)
-        await interaction.response.send_message(view = embed_to_view(view.embed, view = view), ephemeral=True)
+    @commands.command(name="ticketpanel")
+    @commands.has_guild_permissions(manage_guild=True)
+    @commands.guild_only()
+    async def ticketpanel(self, ctx, channel: discord.TextChannel, staff_role: discord.Role):
+        """Send the HyperNodes hosting purchase and support panel."""
+        perms = channel.permissions_for(ctx.guild.me)
+        if not perms.send_messages or not perms.embed_links:
+            return await ctx.send("I need Send Messages and Embed Links in that channel.")
+
+        if staff_role not in ctx.guild.roles:
+            return await ctx.send("Please select a valid support role.")
+
+        embed = discord.Embed(
+            title="🌐 HYPERNODES | HOSTING SUPPORT",
+            description=(
+                "Welcome to **HyperNodes**!\n"
+                "Looking to purchase hosting or need assistance with your service?\n\n"
+                "Choose the button below that matches your request. "
+                "A private ticket will be created and our team will help you.\n\n"
+                "🛒 **Purchase Hosting** — Explore and order hosting.\n"
+                "💳 **Billing & Payments** — Payment and invoice assistance.\n"
+                "🛠️ **Technical Support** — Help with setup and technical issues.\n"
+                "🔄 **Renew / Upgrade** — Renew or upgrade your plan.\n"
+                "💬 **General Enquiry** — Other questions about HyperNodes."
+            ),
+            color=PANEL_COLOR
+        )
+        embed.set_footer(text=f"HyperNodes • Community First | STAFF_ROLE_ID:{staff_role.id}")
+        await channel.send(embed=embed, view=TicketPanelView())
+        await ctx.send(f"✅ HyperNodes ticket panel sent to {channel.mention}.")
+
+    @ticketpanel.error
+    async def ticketpanel_error(self, ctx, error):
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("You need Manage Server permission to send the ticket panel.")
+        elif isinstance(error, commands.MissingRequiredArgument):
+            await ctx.send("Usage: `.ticketpanel #channel @SupportRole`")
+        elif isinstance(error, commands.BadArgument):
+            await ctx.send("Please mention a valid text channel and support role.")
+        else:
+            raise error
+
 
 async def setup(bot):
     await bot.add_cog(TicketSystem(bot))
