@@ -112,51 +112,151 @@ class TicketPanelView(discord.ui.View):
         await create_hosting_ticket(interaction, "General Enquiry")
 
 
+class CloseReasonModal(discord.ui.Modal, title="Close Support Ticket"):
+    reason = discord.ui.TextInput(
+        label="Closing Reason",
+        placeholder="Enter why this ticket is being closed...",
+        style=discord.TextStyle.paragraph,
+        min_length=3,
+        max_length=500,
+        required=True
+    )
+
+    def __init__(self, owner_id):
+        super().__init__(timeout=300)
+        self.owner_id = owner_id
+
+    async def on_submit(self, interaction: discord.Interaction):
+        channel = interaction.channel
+        guild = interaction.guild
+
+        if not guild or not isinstance(channel, discord.TextChannel):
+            return await interaction.response.send_message(
+                "This is not a valid ticket channel.", ephemeral=True
+            )
+
+        topic = channel.topic or ""
+        staff_match = re.search(r"staff_role=(\d+)", topic)
+
+        if not staff_match or "ticket_owner=" not in topic:
+            return await interaction.response.send_message(
+                "Ticket details not found.", ephemeral=True
+            )
+
+        staff_role = guild.get_role(int(staff_match.group(1)))
+        is_staff = isinstance(interaction.user, discord.Member) and (
+            interaction.user.guild_permissions.manage_channels
+            or (staff_role is not None and staff_role in interaction.user.roles)
+        )
+
+        if not is_staff:
+            return await interaction.response.send_message(
+                "Only support staff can close tickets.", ephemeral=True
+            )
+
+        if "ticket_closed=true" in topic:
+            return await interaction.response.send_message(
+                "This ticket is already closed.", ephemeral=True
+            )
+
+        await interaction.response.defer(ephemeral=True)
+
+        reason_text = str(self.reason.value)
+        dm_sent = False
+
+        try:
+            owner = guild.get_member(self.owner_id)
+            if owner is None:
+                owner = await interaction.client.fetch_user(self.owner_id)
+
+            embed = discord.Embed(
+                title="🔒 HyperNodes | Ticket Closed",
+                description=(
+                    "Your support ticket has been closed by our staff.\n\n"
+                    f"**Server:** {guild.name}\n"
+                    f"**Closed by:** {interaction.user}\n"
+                    f"**Closing Reason:**\n{reason_text}\n\n"
+                    "Thank you for choosing HyperNodes!"
+                ),
+                color=0x3498DB
+            )
+            embed.set_footer(text="HyperNodes • Community First")
+
+            await owner.send(embed=embed)
+            dm_sent = True
+
+        except (discord.Forbidden, discord.HTTPException, discord.NotFound):
+            dm_sent = False
+
+        try:
+            await channel.delete(
+                reason=f"Closed by {interaction.user} | Reason: {reason_text}"
+            )
+        except discord.Forbidden:
+            return await interaction.followup.send(
+                "I couldn't delete the ticket. Please check my Manage Channels permission.",
+                ephemeral=True
+            )
+        except discord.HTTPException:
+            return await interaction.followup.send(
+                "Discord couldn't delete the ticket. Please try again.",
+                ephemeral=True
+            )
+
+        message = (
+            "✅ Ticket deleted successfully. DM sent to the ticket creator."
+            if dm_sent else
+            "✅ Ticket deleted successfully, but I couldn't DM the ticket creator."
+        )
+        await interaction.followup.send(message, ephemeral=True)
+
+
 class TicketCloseView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Close Ticket", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="hn_ticket_close")
+    @discord.ui.button(
+        label="Close Ticket",
+        emoji="🔒",
+        style=discord.ButtonStyle.danger,
+        custom_id="hn_ticket_close"
+    )
     async def close(self, interaction, button):
-        if not interaction.guild or not isinstance(interaction.channel, discord.TextChannel):
-            return await interaction.response.send_message("This is not a ticket channel.", ephemeral=True)
+        if not interaction.guild or not isinstance(
+            interaction.channel, discord.TextChannel
+        ):
+            return await interaction.response.send_message(
+                "This is not a ticket channel.", ephemeral=True
+            )
 
         topic = interaction.channel.topic or ""
         owner_match = re.search(r"ticket_owner=(\d+)", topic)
         staff_match = re.search(r"staff_role=(\d+)", topic)
 
         if not owner_match or not staff_match:
-            return await interaction.response.send_message("Ticket details not found.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Ticket details not found.", ephemeral=True
+            )
 
-        owner_id = int(owner_match.group(1))
         staff_role = interaction.guild.get_role(int(staff_match.group(1)))
-        is_owner = interaction.user.id == owner_id
         is_staff = isinstance(interaction.user, discord.Member) and (
             interaction.user.guild_permissions.manage_channels
             or (staff_role is not None and staff_role in interaction.user.roles)
         )
 
-        if not is_owner and not is_staff:
-            return await interaction.response.send_message("Only the ticket creator or support staff can close this ticket.", ephemeral=True)
+        if not is_staff:
+            return await interaction.response.send_message(
+                "Only support staff can close tickets.", ephemeral=True
+            )
 
         if "ticket_closed=true" in topic:
-            return await interaction.response.send_message("This ticket is already closed.", ephemeral=True)
+            return await interaction.response.send_message(
+                "This ticket is already closed.", ephemeral=True
+            )
 
-        owner = interaction.guild.get_member(owner_id)
-        if owner:
-            await interaction.channel.set_permissions(owner, send_messages=False)
-
-        await interaction.channel.edit(
-            name=f"closed-{interaction.channel.name}"[:100],
-            topic=topic.replace("ticket_closed=false", "ticket_closed=true"),
-            reason=f"Ticket closed by {interaction.user}"
+        await interaction.response.send_modal(
+            CloseReasonModal(int(owner_match.group(1)))
         )
-        await interaction.response.send_message(
-            f"🔒 Ticket closed by {interaction.user.mention}. Staff can manage or delete this channel.",
-            allowed_mentions=discord.AllowedMentions.none()
-        )
-
-
 class TicketSystem(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
